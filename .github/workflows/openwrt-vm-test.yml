@@ -174,12 +174,20 @@ jobs:
       # Both images are identical for every run of this revision, so caching
       # them keyed on their pinned digests turns a multi-minute download into a
       # cache hit on every PR after the first.
+      #
+      # The `v2` prefix is the cache-key half of the -snapshot fix in
+      # scripts/openwrt-vm-test.py. Every run before that fix booted the image
+      # read-write, so the post-job cache save stored a guest with the package
+      # already installed; restoring it made the lifecycle checks fail on state
+      # a previous run left behind. The images under the old key are dirty and
+      # cannot be repaired, so a new key is required to get a pristine copy.
+      # With -snapshot in place the cached file never changes again.
       - name: Cache the OpenWrt images
         if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: openwrt-*-x86-64-*.img
-          key: openwrt-images-18.06.9-483a38be-23.05.5-f5c77659
+          key: openwrt-images-v2-18.06.9-483a38be-23.05.5-f5c77659
 
       - name: Download the official OpenWrt images
         if: steps.scope.outputs.run == 'true'

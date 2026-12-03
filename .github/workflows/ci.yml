@@ -442,8 +442,18 @@ jobs:
       # `-covermode=atomic` even without -race: the default `set` mode is
       # undefined under concurrent execution, and several packages run tests in
       # parallel, which would make the total vary between runs for no reason.
+      #
+      # `-pgo=off` is required, not an optimization. cmd/9router-go carries a
+      # default.pgo, and Go 1.27.4 resolves the profile per package while
+      # compiling the tree in parallel: the cmd package then imports
+      # internal/daemon with a PGO-context fingerprint that does not match the
+      # archive linked into the same test binary, and the linker refuses with
+      # "fingerprint mismatch: 9router/proxy/internal/daemon". The failure
+      # reproduces on a clean build cache (verified on main at 1ff84c8b5, so it
+      # is not this tree's fault) and disappears with the profile off. A
+      # coverage run is not a release build, so the profile buys nothing here.
       - name: Test with coverage
-        run: go test -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+        run: go test -pgo=off -count=1 -covermode=atomic -coverprofile=coverage.out ./...
       - name: Coverage gate
         run: bash scripts/coverage-gate.sh coverage.out
       # Published so a reviewer can see *which* functions moved, not just that
