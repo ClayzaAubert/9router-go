@@ -246,6 +246,16 @@ def main():
         qargs = [
             QEMU,
             "-m", args.memory,
+            # The image is a cached input, not scratch space. Without
+            # -snapshot QEMU writes the guest's installs and uci changes back
+            # into the file, and the workflow's actions/cache then stores that
+            # modified image under the pinned digest: the next run restores a
+            # guest where 9router-go is already installed, the feed is already
+            # registered and the JWT secret exists, so the checks below fail on
+            # state the test itself left behind rather than on the package.
+            # -snapshot keeps every write in a temporary overlay, so the image
+            # on disk (and therefore the cache) stays exactly as downloaded.
+            "-snapshot",
             "-drive", f"file={args.image},format=raw,if=virtio",
             "-netdev", "user,id=net0",
             "-device", "e1000,netdev=net0",
@@ -507,9 +517,18 @@ def main():
         ok, out = ser.command(
             f"9router-go-feed add http://10.0.2.2:{feed_port}; echo rc=$?", "#")
         check("9router-go-feed add", ok and "rc=0" in out, out)
+        # This check is about the feed under test, so the stock indexes must not
+        # be able to fail it. downloads.openwrt.org answers 503 for individual
+        # indexes regularly (measured 2026-12-03: routing/telephony/base across
+        # both releases, in every one of three probes), and opkg turns one such
+        # 503 into a "Collected errors" line that says nothing about the served
+        # feed. Park distfeeds for the length of this one command: the custom
+        # feed added above is the only entry opkg has to read.
+        ser.command("mv /etc/opkg/distfeeds.conf /tmp/distfeeds.conf", "#")
         ok, out = ser.command("opkg update 2>&1 | tail -5", "#")
         check("opkg update reads the served feed",
               ok and "Collected errors" not in out, out)
+        ser.command("mv /tmp/distfeeds.conf /etc/opkg/distfeeds.conf", "#")
         # The generated secret must survive an upgrade: postinst only generates
         # one when the option is empty, and a reinstall that minted a new secret
         # would invalidate every dashboard session on the device.
